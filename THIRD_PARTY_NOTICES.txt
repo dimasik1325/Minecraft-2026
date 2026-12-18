@@ -1,0 +1,30 @@
+THIRD-PARTY NOTICES
+===================
+
+The standalone game includes the following redistributed components:
+
+1. Three.js
+   Copyright the Three.js authors.
+   License: MIT.
+   Full text: licenses/three-LICENSE.txt
+   Project: https://threejs.org/
+
+2. Inter font family
+   Copyright the Inter Project authors.
+   License: SIL Open Font License 1.1.
+   Full text: licenses/inter-LICENSE.txt
+   Project: https://rsms.me/inter/
+
+3. Orbitron font family
+   Copyright the Orbitron Project authors.
+   License: SIL Open Font License 1.1.
+   Full text: licenses/orbitron-LICENSE.txt
+   Project: https://www.theleagueofmoveabletype.com/orbitron/
+
+All game-specific models, textures, visual effects and synthesized sounds
+are generated procedurally by the included source code. No Sketchfab models
+or other external art assets are downloaded or required.
+
+Minecraft is a trademark of Mojang Synergies AB / Microsoft. This is an
+unofficial fan concept and is not affiliated with or endorsed by Mojang
+or Microsoft.

@@ -1,0 +1,21 @@
+{
+  "name": "minecraft-2030-nexus",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "An offline-ready futuristic voxel sandbox inspired by Minecraft.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.1.0",
+    "@fontsource/orbitron": "^5.1.0",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.5",
+    "vite-plugin-singlefile": "^2.0.3"
+  }
+}
