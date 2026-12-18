@@ -3,6 +3,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const WORLD_SIZE = 56;
 export const WORLD_HALF = WORLD_SIZE / 2;
+export const WORLD_MIN_Z = -56;
+export const WORLD_MAX_Z = 28;
+export const WORLD_DEPTH = WORLD_MAX_Z - WORLD_MIN_Z;
+export const CRYO_BARRIER_Z = -20;
+export const CORE_POSITION = Object.freeze({ x: 0, z: -48 });
 
 export const BLOCK_INFO = {
   grass: { name: 'НЕОНОВЫЙ ДЁРН', color: 0x1d5b50, emissive: 0x073c35, emissiveIntensity: 0.35, roughness: 0.82, metalness: 0.12 },
@@ -14,6 +19,9 @@ export const BLOCK_INFO = {
   metal: { name: 'ТИТАНОВЫЙ БЛОК', color: 0x71879b, emissive: 0x101c2a, emissiveIntensity: 0.25, roughness: 0.28, metalness: 0.88 },
   lamp: { name: 'ФОТОННАЯ ЛАМПА', color: 0xc9fff7, emissive: 0x8ffff1, emissiveIntensity: 2.8, roughness: 0.25, metalness: 0.15 },
   portal: { name: 'ПОРТАЛЬНЫЙ БЛОК', color: 0xd05cff, emissive: 0xa51fff, emissiveIntensity: 2.1, roughness: 0.25, metalness: 0.35 },
+  ice: { name: 'КРИО-ЛЁД', color: 0x83cfe4, emissive: 0x1b5d78, emissiveIntensity: 0.55, roughness: 0.18, metalness: 0.28 },
+  snow: { name: 'НЕОНОВЫЙ СНЕГ', color: 0xb9d8e5, emissive: 0x294b60, emissiveIntensity: 0.28, roughness: 0.92, metalness: 0.04 },
+  holo: { name: 'ГОЛОГРАММНЫЙ БЛОК', color: 0x55e6ff, emissive: 0x00c8ff, emissiveIntensity: 1.7, roughness: 0.2, metalness: 0.3, transparent: true, opacity: 0.48 },
 };
 
 const keyOf = (x, y, z) => `${x},${y},${z}`;
@@ -125,7 +133,14 @@ export class VoxelWorld {
     this.floatingIslands = [];
     this.drones = [];
     this.portalBits = [];
+    this.coreRings = [];
+    this.auroraMaterials = [];
     this.elapsed = 0;
+    this.animationsEnabled = true;
+    this.biome = 'neon';
+    this.portalActivated = false;
+    this.coreActivated = false;
+    this.shadowQuality = 1024;
     this.geometry = new THREE.BoxGeometry(0.985, 0.985, 0.985);
     this.topGeometry = new THREE.BoxGeometry(0.91, 0.026, 0.91);
     this.materials = {};
@@ -158,6 +173,7 @@ export class VoxelWorld {
     this.createPortal();
     this.createCity();
     this.createFlora();
+    this.createCryoBiome();
     this.createFloatingIslands();
     this.createDrones();
     this.createParticles();
@@ -175,18 +191,32 @@ export class VoxelWorld {
     }
     const portalDistance = Math.hypot(x, z + 12);
     if (portalDistance < 5.5) height = Math.min(height, 4);
-    return THREE.MathUtils.clamp(height, 2, 9);
+
+    const cryoBlend = smooth(THREE.MathUtils.clamp((CRYO_BARRIER_Z + 4 - z) / 10, 0, 1));
+    if (cryoBlend > 0) {
+      const cryoHeight = Math.floor(4.8 + (noise2(x * 0.09, z * 0.09, 23) - 0.5) * 8 + (noise2(x * 0.21, z * 0.21, 29) - 0.5) * 2);
+      height = Math.round(THREE.MathUtils.lerp(height, cryoHeight, cryoBlend));
+    }
+    if (Math.abs(x) <= 1 && z < -14) {
+      const roadBlend = smooth(THREE.MathUtils.clamp((-14 - z) / 6, 0, 1));
+      height = Math.round(THREE.MathUtils.lerp(height, 4, roadBlend));
+    }
+    if (Math.hypot(x, z - CORE_POSITION.z) < 6) height = 4;
+    return THREE.MathUtils.clamp(height, 2, 10);
   }
 
   generateTerrain() {
     for (let x = -WORLD_HALF; x < WORLD_HALF; x++) {
-      for (let z = -WORLD_HALF; z < WORLD_HALF; z++) {
+      for (let z = WORLD_MIN_Z; z < WORLD_MAX_Z; z++) {
         const h = this.terrainHeight(x, z);
         this.baseHeight.set(`${x},${z}`, h);
-        const onPath = Math.abs(x) <= 1 && z >= -12 && z <= 13;
-        const inPlaza = Math.hypot(x, z + 12) < 5;
+        const cryo = z < CRYO_BARRIER_Z;
+        const onPath = Math.abs(x) <= 1 && z >= CORE_POSITION.z - 4 && z <= 13;
+        const inPlaza = Math.hypot(x, z + 12) < 5 || Math.hypot(x, z - CORE_POSITION.z) < 6;
         for (let y = Math.max(0, h - 3); y <= h; y++) {
-          let type = y === h ? 'grass' : y === h - 1 ? 'dirt' : 'stone';
+          let type;
+          if (cryo) type = y === h ? (hash(x, z, 61) > 0.68 ? 'snow' : 'ice') : y === h - 1 ? 'ice' : 'stone';
+          else type = y === h ? 'grass' : y === h - 1 ? 'dirt' : 'stone';
           if (y === h && (onPath || inPlaza)) type = 'metal';
           if (y < h - 1 && hash(x + y * 3, z - y, 11) > 0.965) type = 'crystal';
           this.blocks.set(keyOf(x, y, z), type);
@@ -256,9 +286,13 @@ export class VoxelWorld {
     return this.blocks.has(keyOf(x, y, z));
   }
 
+  isInside(x, z) {
+    return x >= -WORLD_HALF && x < WORLD_HALF && z >= WORLD_MIN_Z && z < WORLD_MAX_Z;
+  }
+
   setBlock(x, y, z, type) {
     if (!BLOCK_INFO[type] || y < 0 || y > 40) return false;
-    if (Math.abs(x) >= WORLD_HALF || Math.abs(z) >= WORLD_HALF) return false;
+    if (!this.isInside(x, z)) return false;
     this.blocks.set(keyOf(x, y, z), type);
     this.rebuild();
     return true;
@@ -318,6 +352,57 @@ export class VoxelWorld {
     this.rebuild();
   }
 
+  setPortalActivated(active) {
+    this.portalActivated = Boolean(active);
+    if (this.barrierGroup) this.barrierGroup.visible = !this.portalActivated;
+    if (this.portalLight) this.portalLight.intensity = this.portalActivated ? 75 : 42;
+  }
+
+  setCoreActivated(active) {
+    this.coreActivated = Boolean(active);
+    if (this.coreMaterial) {
+      this.coreMaterial.color.set(this.coreActivated ? 0x45c4e6 : 0x38516b);
+      this.coreMaterial.emissive.set(this.coreActivated ? 0x147a9c : 0x1b4c68);
+      this.coreMaterial.emissiveIntensity = this.coreActivated ? 0.9 : 0.45;
+      this.coreMaterial.needsUpdate = true;
+    }
+    if (this.coreLight) this.coreLight.intensity = this.coreActivated ? 20 : 10;
+    this.auroraMaterials.forEach((material) => { material.uniforms.uPower.value = this.coreActivated ? 1.35 : 0.55; });
+    if (this.coreLabel) {
+      const previous = this.coreLabel.material.map;
+      this.coreLabel.material.map = this.coreActivated
+        ? makeLabelTexture('CRYO CORE', 'ЯДРО АКТИВНО // АВРОРА ОНЛАЙН', '#8affea')
+        : makeLabelTexture('CRYO CORE', 'ЯДРО ОЖИДАЕТ АКТИВАЦИИ', '#78dfff');
+      this.coreLabel.material.needsUpdate = true;
+      previous?.dispose();
+    }
+  }
+
+  setBiome(biome) {
+    const next = biome === 'cryo' ? 'cryo' : 'neon';
+    if (this.biome === next) return;
+    this.biome = next;
+    const cryo = next === 'cryo';
+    if (this.scene.fog) this.scene.fog.color.set(cryo ? 0x0b1c2c : 0x080d20);
+    if (this.scene.background?.isColor) this.scene.background.set(cryo ? 0x071322 : 0x050816);
+    if (this.hemi) {
+      this.hemi.color.set(cryo ? 0xa9ddff : 0x8ea7ff);
+      this.hemi.groundColor.set(cryo ? 0x102c3c : 0x082a29);
+    }
+    if (this.keyLight) this.keyLight.color.set(cryo ? 0xd5efff : 0xb5eaff);
+  }
+
+  setShadowQuality(size) {
+    const quality = [512, 1024, 2048].includes(Number(size)) ? Number(size) : 1024;
+    if (this.shadowQuality === quality || !this.keyLight) return;
+    this.shadowQuality = quality;
+    if (this.keyLight.shadow.map) {
+      this.keyLight.shadow.map.dispose();
+      this.keyLight.shadow.map = null;
+    }
+    this.keyLight.shadow.mapSize.set(quality, quality);
+  }
+
   enableCompatibilityMaterials() {
     const cache = new Map();
     const convert = (material) => {
@@ -343,6 +428,8 @@ export class VoxelWorld {
     };
     Object.keys(this.materials).forEach((type) => { this.materials[type] = convert(this.materials[type]); });
     this.topMaterial = convert(this.topMaterial);
+    this.coreMaterial = convert(this.coreMaterial);
+    this.cryoIceMaterial = convert(this.cryoIceMaterial);
     this.scene.traverse((object) => {
       if (!object.material) return;
       object.material = Array.isArray(object.material) ? object.material.map(convert) : convert(object.material);
@@ -416,8 +503,10 @@ export class VoxelWorld {
     this.scene.add(grid);
 
     const hemi = new THREE.HemisphereLight(0x8ea7ff, 0x082a29, 2.0);
+    this.hemi = hemi;
     this.scene.add(hemi);
     const keyLight = new THREE.DirectionalLight(0xb5eaff, 2.6);
+    this.keyLight = keyLight;
     keyLight.position.set(-24, 38, 18);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -499,6 +588,7 @@ export class VoxelWorld {
     label.scale.set(7.2, 1.8, 1);
     group.add(label);
     const light = new THREE.PointLight(0xa855f7, 42, 20, 2);
+    this.portalLight = light;
     light.position.set(0, 4.3, 2.2);
     group.add(light);
     const bitGeometry = new THREE.BoxGeometry(0.13, 0.13, 0.13);
@@ -628,6 +718,174 @@ export class VoxelWorld {
     });
   }
 
+  createCryoBiome() {
+    const group = new THREE.Group();
+    group.name = 'Cryo Wastes';
+    this.cryoGroup = group;
+    this.decor.add(group);
+
+    const iceMaterial = new THREE.MeshStandardMaterial({ color: 0x8edff2, emissive: 0x1d6f8c, emissiveIntensity: 0.75, metalness: 0.28, roughness: 0.18, flatShading: true });
+    const darkMaterial = new THREE.MeshStandardMaterial({ color: 0x26394d, metalness: 0.78, roughness: 0.32 });
+    const glowMaterial = new THREE.MeshStandardMaterial({ color: 0x8aefff, emissive: 0x39cfff, emissiveIntensity: 1.8, metalness: 0.35, roughness: 0.25 });
+    this.cryoIceMaterial = iceMaterial;
+
+    for (let i = 0; i < 2; i++) {
+      const material = new THREE.ShaderMaterial({
+        transparent: true,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: { uTime: { value: 0 }, uPower: { value: 0.55 } },
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `uniform float uTime; uniform float uPower; varying vec2 vUv; void main(){ float wave=sin(vUv.x*12.0+uTime*0.24)+sin(vUv.x*23.0-uTime*0.17)*0.4; float band=1.0-smoothstep(0.02,0.22,abs(vUv.y-0.54-wave*0.07)); float rays=pow(max(0.0,sin(vUv.x*90.0+wave*2.0)),8.0)*0.28; vec3 col=mix(vec3(0.05,0.9,0.62),vec3(0.38,0.16,0.9),vUv.x); float edges=smoothstep(0.0,0.18,vUv.x)*smoothstep(0.0,0.18,1.0-vUv.x); gl_FragColor=vec4(col*1.25,band*(0.12+rays)*edges*uPower); }`,
+      });
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(105, 30), material);
+      plane.position.set(0, 28 + i * 7, -70 - i * 9);
+      plane.rotation.z = i === 0 ? -0.12 : 0.16;
+      group.add(plane);
+      this.auroraMaterials.push(material);
+    }
+
+    const spikes = new THREE.Group();
+    const spikeLocations = [
+      [-7, -27, 3.8], [6, -29, 4.6], [-11, -34, 5.4], [10, -36, 3.5], [-6, -39, 4.2],
+      [7, -43, 5.8], [-12, -46, 4.4], [12, -49, 5.1], [-8, -52, 3.4], [7, -53, 4.1],
+      [-18, -29, 5.2], [18, -34, 4.4], [-19, -43, 5.8], [19, -47, 4.7], [-15, -53, 3.8], [15, -54, 5.5],
+    ];
+    spikeLocations.forEach(([x, z, height], index) => {
+      const radius = 0.55 + hash(x, z, 71) * 0.65;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 5), iceMaterial);
+      spike.position.set(x, this.getBaseHeight(x, z) + height / 2 + 0.85, z);
+      spike.rotation.y = hash(x, z, 72) * Math.PI;
+      spike.rotation.z = (hash(x, z, 73) - 0.5) * 0.18;
+      spike.castShadow = true;
+      spikes.add(spike);
+      if (index % 3 === 0) {
+        const shard = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.55, height * 0.55, 5), iceMaterial);
+        shard.position.set(x + 0.8, this.getBaseHeight(x, z) + height * 0.28 + 0.85, z + 0.35);
+        shard.rotation.z = -0.28;
+        spikes.add(shard);
+      }
+    });
+    mergeStaticMeshes(spikes);
+    group.add(spikes);
+
+    [-32, -41].forEach((z, archIndex) => {
+      const arch = new THREE.Group();
+      arch.position.set(0, this.getBaseHeight(0, z) + 1, z);
+      for (const side of [-1, 1]) {
+        const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.85, 6.2, 0.85), darkMaterial);
+        pylon.position.set(side * 4.1, 3.1, 0);
+        pylon.castShadow = true;
+        arch.add(pylon);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 5.5, 0.89), glowMaterial);
+        strip.position.set(side * 4.1, 3.15, 0);
+        arch.add(strip);
+      }
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(9.1, 0.72, 0.85), darkMaterial);
+      beam.position.y = 6.15;
+      beam.castShadow = true;
+      arch.add(beam);
+      const beamGlow = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.09, 0.89), glowMaterial);
+      beamGlow.position.y = 5.75;
+      arch.add(beamGlow);
+      for (let i = 0; i < 7; i++) {
+        const length = 0.45 + hash(i, archIndex, 81) * 1.1;
+        const icicle = new THREE.Mesh(new THREE.ConeGeometry(0.13, length, 5), iceMaterial);
+        icicle.position.set(-3.3 + i * 1.1, 5.65 - length / 2, 0);
+        icicle.rotation.z = Math.PI;
+        arch.add(icicle);
+      }
+      mergeStaticMeshes(arch);
+      group.add(arch);
+    });
+
+    this.barrierGroup = new THREE.Group();
+    this.barrierGroup.name = 'Cryo energy barrier';
+    this.barrierMaterial = new THREE.ShaderMaterial({
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, uOpacity: { value: 1 } },
+      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `uniform float uTime; uniform float uOpacity; varying vec2 vUv; void main(){ vec2 cell=abs(fract(vUv*vec2(18.0,6.0))-0.5); float line=smoothstep(0.46,0.5,max(cell.x,cell.y)); float scan=pow(max(0.0,sin(vUv.y*18.0-uTime*2.2)),12.0); float edge=sin(vUv.x*3.14159); vec3 col=mix(vec3(0.08,0.8,1.0),vec3(0.55,0.2,1.0),vUv.y); gl_FragColor=vec4(col*1.4,(0.025+line*0.12+scan*0.08)*edge*uOpacity); }`,
+    });
+    for (let x = -WORLD_HALF; x < WORLD_HALF; x += 4) {
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(4.04, 7), this.barrierMaterial);
+      plane.position.set(x + 2, this.getBaseHeight(x, CRYO_BARRIER_Z) + 4.1, CRYO_BARRIER_Z);
+      this.barrierGroup.add(plane);
+    }
+    for (let x = -WORLD_HALF; x < WORLD_HALF; x += 8) {
+      const emitter = new THREE.Mesh(new THREE.BoxGeometry(0.35, 7.4, 0.35), darkMaterial);
+      emitter.position.set(x, this.getBaseHeight(x, CRYO_BARRIER_Z) + 4.1, CRYO_BARRIER_Z);
+      this.barrierGroup.add(emitter);
+      const lightStrip = new THREE.Mesh(new THREE.BoxGeometry(0.38, 6.8, 0.38), glowMaterial);
+      lightStrip.position.copy(emitter.position);
+      this.barrierGroup.add(lightStrip);
+    }
+    mergeStaticMeshes(this.barrierGroup);
+    group.add(this.barrierGroup);
+
+    const core = new THREE.Group();
+    core.position.set(CORE_POSITION.x, this.getBaseHeight(CORE_POSITION.x, CORE_POSITION.z) + 1, CORE_POSITION.z);
+    core.name = 'Cryo Core';
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.5, 0.55, 8), darkMaterial);
+    base.position.y = 0.28;
+    base.castShadow = true;
+    core.add(base);
+    const baseRing = new THREE.Mesh(new THREE.TorusGeometry(2.75, 0.09, 8, 48), glowMaterial);
+    baseRing.rotation.x = Math.PI / 2;
+    baseRing.position.y = 0.62;
+    core.add(baseRing);
+    for (let i = 0; i < 4; i++) {
+      const angle = i * Math.PI / 2;
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.55, 2.2, 0.55), darkMaterial);
+      pylon.position.set(Math.cos(angle) * 2.65, 1.35, Math.sin(angle) * 2.65);
+      core.add(pylon);
+      const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), glowMaterial);
+      cap.position.set(Math.cos(angle) * 2.65, 2.65, Math.sin(angle) * 2.65);
+      core.add(cap);
+    }
+    this.coreMaterial = new THREE.MeshStandardMaterial({ color: 0x38516b, emissive: 0x1b4c68, emissiveIntensity: 0.45, metalness: 0.35, roughness: 0.18, flatShading: true });
+    this.coreMesh = new THREE.Mesh(new THREE.OctahedronGeometry(1.25, 0), this.coreMaterial);
+    this.coreMesh.scale.y = 1.85;
+    this.coreMesh.position.y = 3.25;
+    this.coreMesh.castShadow = true;
+    core.add(this.coreMesh);
+    for (let i = 0; i < 3; i++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.85 + i * 0.35, 0.045, 6, 48), glowMaterial);
+      ring.position.y = 3.25;
+      ring.rotation.set(i * 0.65, i * 0.8, i * 0.4);
+      core.add(ring);
+      this.coreRings.push(ring);
+    }
+    this.coreLabel = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeLabelTexture('CRYO CORE', 'ЯДРО ОЖИДАЕТ АКТИВАЦИИ', '#78dfff'), transparent: true, depthWrite: false }));
+    this.coreLabel.position.set(0, 7.2, 0);
+    this.coreLabel.scale.set(7.2, 1.8, 1);
+    core.add(this.coreLabel);
+    this.coreLight = new THREE.PointLight(0x59cfff, 10, 20, 2);
+    this.coreLight.position.y = 3.2;
+    core.add(this.coreLight);
+    mergeStaticMeshes(core, new Set([this.coreMesh, ...this.coreRings]));
+    this.coreGroup = core;
+    group.add(core);
+
+    const snowCount = 650;
+    const snowPositions = new Float32Array(snowCount * 3);
+    this.snowSpeeds = new Float32Array(snowCount);
+    for (let i = 0; i < snowCount; i++) {
+      snowPositions[i * 3] = (hash(i, 1, 91) - 0.5) * 60;
+      snowPositions[i * 3 + 1] = hash(i, 2, 92) * 24 + 2;
+      snowPositions[i * 3 + 2] = -54 + hash(i, 3, 93) * 36;
+      this.snowSpeeds[i] = 0.45 + hash(i, 4, 94) * 0.85;
+    }
+    const snowGeometry = new THREE.BufferGeometry();
+    snowGeometry.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
+    this.snow = new THREE.Points(snowGeometry, new THREE.PointsMaterial({ color: 0xd7f4ff, size: 0.09, transparent: true, opacity: 0.72, depthWrite: false }));
+    group.add(this.snow);
+  }
+
   createFloatingIslands() {
     const islands = [[-19, 15, -27, 1], [20, 17, -31, 1.25], [28, 12, 16, 0.85]];
     islands.forEach(([x, y, z, scale], islandIndex) => {
@@ -709,9 +967,30 @@ export class VoxelWorld {
   }
 
   update(time, delta) {
+    if (!this.animationsEnabled) delta = 0;
     this.elapsed += delta;
     const t = this.elapsed;
     if (this.portalMaterial) this.portalMaterial.uniforms.uTime.value = t;
+    if (this.barrierMaterial) this.barrierMaterial.uniforms.uTime.value = t;
+    this.auroraMaterials.forEach((material) => { material.uniforms.uTime.value = t; });
+    this.coreRings.forEach((ring, index) => {
+      ring.rotation.z += delta * (0.22 + index * 0.08);
+      ring.rotation.y += delta * (0.13 + index * 0.05);
+    });
+    if (this.coreMesh) {
+      this.coreMesh.rotation.y += delta * 0.32;
+      this.coreMesh.position.y = 3.25 + Math.sin(t * 1.15) * 0.12;
+    }
+    if (delta > 0 && this.snow?.visible) {
+      const attribute = this.snow.geometry.attributes.position;
+      for (let i = 0; i < this.snowSpeeds.length; i++) {
+        let y = attribute.getY(i) - this.snowSpeeds[i] * delta;
+        if (y < 1) y = 25;
+        attribute.setY(i, y);
+        attribute.setX(i, attribute.getX(i) + Math.sin(t + i) * delta * 0.025);
+      }
+      attribute.needsUpdate = true;
+    }
     this.portalBits.forEach(({ mesh, phase, radius }, index) => {
       const angle = phase + t * (0.22 + (index % 3) * 0.035);
       mesh.position.set(Math.cos(angle) * radius, 4.25 + Math.sin(angle) * radius, 0.25 + Math.sin(angle * 2) * 0.18);

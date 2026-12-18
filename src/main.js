@@ -4,7 +4,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { VoxelWorld, BLOCK_INFO, WORLD_HALF } from './world.js';
+import { VoxelWorld, BLOCK_INFO, WORLD_HALF, WORLD_MIN_Z, WORLD_MAX_Z, CRYO_BARRIER_Z, CORE_POSITION } from './world.js';
+import { MissionManager, MISSION_STEPS, MISSION_TOTAL_XP } from './mission.js';
+import { GRAPHICS_PRESETS, DISTANCE_LABELS, DISTANCE_DENSITIES, DISTANCE_FAR } from './graphics.js';
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -12,12 +14,22 @@ const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 const clamp = THREE.MathUtils.clamp;
 const SETTINGS_KEY = 'nexus-2030-settings-v1';
 const WORLD_KEY = 'nexus-2030-world-v1';
-const HOTBAR = ['neon', 'glass', 'crystal', 'metal', 'lamp', 'portal'];
+const HOTBAR = ['neon', 'glass', 'crystal', 'metal', 'lamp', 'portal', 'ice', 'holo'];
 
-const defaultSettings = { sensitivity: 50, fov: 75, distance: 1, sound: true, bobbing: true };
+const defaultSettings = {
+  sensitivity: 50, fov: 75, distance: 1, sound: true, bobbing: true, volume: 70, invertY: false,
+  preset: 'balanced', renderScale: 90, shadows: true, bloom: false, particles: true, animations: true, shadowQuality: 1024,
+};
 let settings = { ...defaultSettings };
+let hasSavedSettings = false;
+let hasSavedGraphics = false;
 try {
-  settings = { ...settings, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
+  const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+  if (saved && typeof saved === 'object') {
+    settings = { ...settings, ...saved };
+    hasSavedSettings = true;
+    hasSavedGraphics = Number.isFinite(saved.renderScale);
+  }
 } catch { /* Storage can be unavailable in private contexts. */ }
 
 function saveSettings() {
@@ -31,6 +43,10 @@ class AudioEngine {
     this.enabled = settings.sound;
   }
 
+  level() {
+    return this.enabled ? 0.38 * (settings.volume / 100) : 0;
+  }
+
   ensure() {
     if (!this.enabled) return;
     if (!this.context) {
@@ -38,7 +54,7 @@ class AudioEngine {
       if (!AudioContext) return;
       this.context = new AudioContext();
       this.master = this.context.createGain();
-      this.master.gain.value = 0.38;
+      this.master.gain.value = this.level();
       this.master.connect(this.context.destination);
 
       const ambientGain = this.context.createGain();
@@ -68,7 +84,7 @@ class AudioEngine {
       lfo.start();
     }
     if (this.context.state === 'suspended') this.context.resume();
-    if (this.master) this.master.gain.setTargetAtTime(0.38, this.context.currentTime, 0.04);
+    if (this.master) this.master.gain.setTargetAtTime(this.level(), this.context.currentTime, 0.04);
   }
 
   setEnabled(enabled) {
@@ -76,8 +92,12 @@ class AudioEngine {
     if (enabled && !this.context) this.ensure();
     if (this.master && this.context) {
       this.master.gain.cancelScheduledValues(this.context.currentTime);
-      this.master.gain.setTargetAtTime(enabled ? 0.38 : 0, this.context.currentTime, 0.04);
+      this.master.gain.setTargetAtTime(this.level(), this.context.currentTime, 0.04);
     }
+  }
+
+  setVolume() {
+    if (this.master && this.context) this.master.gain.setTargetAtTime(this.level(), this.context.currentTime, 0.04);
   }
 
   tone(frequency, duration = 0.1, type = 'sine', volume = 0.08, endFrequency = null) {
@@ -127,20 +147,28 @@ async function init() {
   const gpuName = debugRenderer ? gl.getParameter(debugRenderer.UNMASKED_RENDERER_WEBGL) : '';
   const softwareRenderer = /swiftshader|llvmpipe|software/i.test(gpuName);
   canvas.dataset.renderMode = softwareRenderer ? 'compatibility' : 'high';
-  renderer.setPixelRatio(softwareRenderer ? 0.8 : Math.min(window.devicePixelRatio, 1.5));
+  if (softwareRenderer && !hasSavedGraphics) Object.assign(settings, GRAPHICS_PRESETS.eco.values, { preset: 'eco' });
+  settings.renderScale = clamp(Number(settings.renderScale) || 90, 50, 150);
+  settings.distance = clamp(Number(settings.distance) || 0, 0, 3);
+  settings.shadowQuality = [512, 1024, 2048].includes(Number(settings.shadowQuality)) ? Number(settings.shadowQuality) : 1024;
+  const basePixelRatio = softwareRenderer ? 1 : Math.min(window.devicePixelRatio, 1.5);
+  renderer.setPixelRatio(basePixelRatio * settings.renderScale / 100);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
-  renderer.shadowMap.enabled = !softwareRenderer;
-  renderer.shadowMap.type = softwareRenderer ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = Boolean(settings.shadows);
+  renderer.shadowMap.type = settings.shadowQuality >= 1024 ? THREE.PCFSoftShadowMap : THREE.BasicShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 0.08, 420);
+  const camera = new THREE.PerspectiveCamera(settings.fov, window.innerWidth / window.innerHeight, 0.08, DISTANCE_FAR[settings.distance] ?? DISTANCE_FAR[1]);
   camera.rotation.order = 'YXZ';
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.58, 0.52, 0.72);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.48, 0.5, 0.78);
+  bloom.enabled = Boolean(settings.bloom);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
@@ -162,9 +190,13 @@ async function init() {
       }
     });
   }
+  world.animationsEnabled = Boolean(settings.animations);
+  if (world.particles) world.particles.visible = Boolean(settings.particles);
+  if (world.snow) world.snow.visible = Boolean(settings.particles);
+  world.setShadowQuality(settings.shadowQuality);
 
   loaderProgress.style.width = '76%';
-  loaderStatus.textContent = 'Синхронизация портала и дронов…';
+  loaderStatus.textContent = 'Синхронизация портала, крио-ядра и дронов…';
   await nextFrame();
 
   const audio = new AudioEngine();
@@ -196,6 +228,13 @@ async function init() {
     player.flying = Boolean(savedWorld.player.flying);
   }
 
+  const mission = new MissionManager(savedWorld?.mission, (event) => handleMissionEvent(event));
+  world.setPortalActivated(mission.state.portalActivated);
+  world.setCoreActivated(mission.state.coreActivated);
+  document.body.classList.toggle('aurora-unlocked', mission.state.coreActivated);
+  if (!mission.state.portalActivated && player.position.z < CRYO_BARRIER_Z) player.position.copy(spawn);
+  const previousPosition = player.position.clone();
+
   let state = 'menu';
   let selectedIndex = Math.min(Math.max(savedWorld?.selected ?? 0, 0), HOTBAR.length - 1);
   let currentTarget = null;
@@ -215,6 +254,14 @@ async function init() {
   let restartTimer = null;
   let openModal = null;
   let skipMouseMoves = 0;
+  let currentBiome = player.position.z < CRYO_BARRIER_Z ? 'cryo' : 'neon';
+  let barrierHintAt = 0;
+  let biomeBannerTimer = null;
+  let missionBannerTimer = null;
+  let lastShadowSetting = Boolean(settings.shadows);
+  const waypointWorld = new THREE.Vector3();
+  const waypointProjected = new THREE.Vector3();
+  const cameraDirection = new THREE.Vector3();
   const keys = Object.create(null);
   const effects = [];
   const effectGeometry = new THREE.BoxGeometry(0.09, 0.09, 0.09);
@@ -224,6 +271,143 @@ async function init() {
     $('#toast-text').textContent = message;
     $('#toast').classList.remove('hidden');
     toastTimer = setTimeout(() => $('#toast').classList.add('hidden'), duration);
+  }
+
+  function updateQuestUI() {
+    const current = mission.current;
+    const stepNumber = Math.min(mission.state.step + 1, MISSION_STEPS.length);
+    const overall = mission.state.completed ? 1 : (mission.state.step + mission.ratio) / MISSION_STEPS.length;
+    $('#quest-step-count').textContent = mission.state.completed ? `${MISSION_STEPS.length} / ${MISSION_STEPS.length}` : `${stepNumber} / ${MISSION_STEPS.length}`;
+    $('#quest-title').textContent = current.title;
+    $('#quest-description').textContent = current.description;
+    $('#objective-short').textContent = current.short;
+    $('#biome-label').textContent = mission.state.completed ? 'МИССИЯ ВЫПОЛНЕНА // СВОБОДНАЯ ИГРА' : `ТЕКУЩАЯ ЗАДАЧА // ${stepNumber} ИЗ ${MISSION_STEPS.length}`;
+    $('#xp-value').textContent = mission.state.xp;
+    $('#quest-reward').textContent = mission.state.completed ? 'ВСЕ НАГРАДЫ ПОЛУЧЕНЫ' : `НАГРАДА +${current.reward} XP`;
+    $('#quest-progress-bar').style.width = `${mission.ratio * 100}%`;
+    $('#menu-quest-progress').textContent = `${Math.round(overall * 100)}%`;
+    $('#menu-quest-bar').style.width = `${overall * 100}%`;
+    $('#start-button-label').textContent = mission.state.completed ? 'ПРОДОЛЖИТЬ ИССЛЕДОВАНИЕ' : (savedWorld || mission.state.xp > 0 ? 'ПРОДОЛЖИТЬ МИССИЮ' : 'НАЧАТЬ МИССИЮ');
+    let hint = current.hint;
+    let progressText = `${Math.round(mission.ratio * 100)}%`;
+    if (current.id === 'move') progressText = `${Math.floor(mission.state.progress)} / ${current.goal} М`;
+    if (current.id === 'mine' || current.id === 'build') {
+      const action = current.id === 'mine' ? 'ЛКМ' : 'ПКМ';
+      hint = `${action} · ${Math.floor(mission.state.progress)}/${current.goal}`;
+      progressText = `${Math.floor(mission.state.progress)} / ${current.goal}`;
+    }
+    if (current.id === 'look') progressText = `${Math.min(100, Math.round(mission.ratio * 100))}%`;
+    if (['portal', 'reach', 'core'].includes(current.id)) progressText = mission.ratio >= 1 ? 'ГОТОВО' : 'В ПРОЦЕССЕ';
+    if (mission.state.completed) progressText = '100%';
+    $('#quest-hint').textContent = hint;
+    $('#quest-progress-text').textContent = progressText;
+    $('#quest-tracker').classList.toggle('completed', mission.state.completed);
+  }
+
+  function handleMissionEvent({ type, completedStep }) {
+    updateQuestUI();
+    saveWorldSoon();
+    if (type === 'progress' || type === 'reset') return;
+    if (type === 'step') {
+      player.energy = Math.min(100, player.energy + 25);
+      audio.confirm();
+      if (completedStep.id === 'portal') {
+        world.setPortalActivated(true);
+        showToast(`Портал активирован! Крио-сектор открыт · +${completedStep.reward} XP`, 4200);
+      } else {
+        showToast(`Задача выполнена: ${completedStep.title} · +${completedStep.reward} XP`, 3600);
+      }
+    }
+    if (type === 'mission') {
+      clearTimeout(toastTimer);
+      clearTimeout(biomeBannerTimer);
+      $('#toast').classList.add('hidden');
+      $('#biome-banner').classList.add('hidden');
+      $('#interaction-prompt').classList.add('hidden');
+      world.setCoreActivated(true);
+      document.body.classList.add('aurora-unlocked');
+      audio.confirm();
+      clearTimeout(missionBannerTimer);
+      $('#mission-banner').classList.remove('hidden');
+      missionBannerTimer = setTimeout(() => $('#mission-banner').classList.add('hidden'), 7000);
+      saveWorldNow();
+    }
+    updateQuestUI();
+  }
+
+  function updateBiome() {
+    const next = player.position.z < CRYO_BARRIER_Z ? 'cryo' : 'neon';
+    if (next === currentBiome) return;
+    currentBiome = next;
+    world.setBiome(next);
+    $('#biome-hud').textContent = next === 'cryo' ? 'СЕКТОР 02 // CRYO WASTES' : 'СЕКТОР 01 // NEON HAVEN';
+    if (next === 'cryo') {
+      clearTimeout(biomeBannerTimer);
+      $('#biome-banner').classList.remove('hidden');
+      biomeBannerTimer = setTimeout(() => $('#biome-banner').classList.add('hidden'), 4500);
+    }
+  }
+
+  function updateMissionMovement() {
+    const travelled = Math.hypot(player.position.x - previousPosition.x, player.position.z - previousPosition.z);
+    previousPosition.copy(player.position);
+    if (travelled > 0 && travelled < 2) mission.progress('move', travelled);
+    updateBiome();
+    if (mission.current.id === 'reach') {
+      const distance = Math.hypot(player.position.x - CORE_POSITION.x, player.position.z - CORE_POSITION.z);
+      mission.updateReach(distance);
+    }
+  }
+
+  function updateWaypoint() {
+    const target = mission.target;
+    const waypoint = $('#waypoint');
+    if (state !== 'playing' || !target) {
+      waypoint.classList.add('hidden');
+      return;
+    }
+    const targetY = world.getBaseHeight(target.x, target.z) + (target.label.includes('ЯДРО') ? 4 : 5);
+    waypointWorld.set(target.x, targetY, target.z);
+    camera.getWorldDirection(cameraDirection);
+    const behind = waypointWorld.clone().sub(camera.position).dot(cameraDirection) < 0;
+    waypointProjected.copy(waypointWorld).project(camera);
+    let x = (waypointProjected.x * 0.5 + 0.5) * window.innerWidth;
+    let y = (-waypointProjected.y * 0.5 + 0.5) * window.innerHeight;
+    if (behind) {
+      x = window.innerWidth - x;
+      y = window.innerHeight - y;
+    }
+    const marginX = 75;
+    const marginTop = 115;
+    const marginBottom = 155;
+    const outside = behind || x < marginX || x > window.innerWidth - marginX || y < marginTop || y > window.innerHeight - marginBottom;
+    x = clamp(x, marginX, window.innerWidth - marginX);
+    y = clamp(y, marginTop, window.innerHeight - marginBottom);
+    waypoint.style.left = `${x}px`;
+    waypoint.style.top = `${y}px`;
+    waypoint.classList.toggle('edge', outside);
+    waypoint.classList.remove('hidden');
+    $('#waypoint-label').textContent = target.label;
+    $('#waypoint-distance').textContent = `${Math.round(Math.hypot(player.position.x - target.x, player.position.z - target.z))} М`;
+  }
+
+  function updateInteractionPrompt() {
+    const prompt = $('#interaction-prompt');
+    let interaction = null;
+    if (!mission.state.completed && mission.current.id === 'portal' && Math.hypot(player.position.x, player.position.z + 12) < 5.5) interaction = 'portal';
+    if (!mission.state.completed && mission.current.id === 'core' && Math.hypot(player.position.x - CORE_POSITION.x, player.position.z - CORE_POSITION.z) < 5.5) interaction = 'core';
+    prompt.classList.toggle('hidden', !interaction);
+    if (interaction) $('#interaction-text').textContent = interaction === 'portal' ? 'АКТИВИРОВАТЬ NEXUS-ПОРТАЛ' : 'ЗАПУСТИТЬ КРИО-ЯДРО';
+  }
+
+  function interactWithMission() {
+    const nearPortal = Math.hypot(player.position.x, player.position.z + 12) < 5.5;
+    const nearCore = Math.hypot(player.position.x - CORE_POSITION.x, player.position.z - CORE_POSITION.z) < 5.5;
+    if (nearPortal && mission.interact('portal')) return;
+    if (nearCore && mission.interact('core')) return;
+    if (nearPortal || nearCore) showToast(`Сначала выполни задачу: ${mission.current.title}`, 3200);
+    else if (mission.target) showToast(`Следуй за маркером: ${mission.target.label}`, 2600);
+    else showToast(mission.current.description, 4200);
   }
 
   function buildHotbar() {
@@ -284,11 +468,16 @@ async function init() {
     document.body.classList.remove('modal-open');
   }
 
-  function showModal(id) {
+  function showModal(id, tab = null) {
     if (state === 'playing') pauseGame();
     if (openModal && openModal !== id) closeModal(openModal);
     openModal = id;
-    $(`#${id}`).classList.remove('hidden');
+    const modal = $(`#${id}`);
+    modal.classList.remove('hidden');
+    modal.scrollTop = 0;
+    const dialog = modal.querySelector('.modal');
+    if (dialog) dialog.scrollTop = 0;
+    if (id === 'settings-modal') showSettingsTab(tab || 'graphics');
     document.body.classList.add('modal-open');
   }
 
@@ -304,7 +493,10 @@ async function init() {
     audio.confirm();
     updateCamera(0);
     requestLock();
-    showToast(savedWorld ? 'Мир NEXUS восстановлен' : 'Добро пожаловать в NEON HAVEN', 3000);
+    updateQuestUI();
+    showToast(mission.state.completed
+      ? 'Свободная игра: строй и исследуй. G — настройки графики.'
+      : `Задача ${mission.state.step + 1}/${MISSION_STEPS.length}: ${mission.current.short}. Подробности — слева. G — графика.`, 5200);
   }
 
   function pauseGame() {
@@ -331,6 +523,8 @@ async function init() {
   function showMainMenu() {
     state = 'menu';
     closeAllModals();
+    clearTimeout(toastTimer);
+    $('#toast').classList.add('hidden');
     saveWorldNow();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
     $('#pause-screen').classList.add('hidden');
@@ -339,6 +533,7 @@ async function init() {
     document.body.classList.remove('playing');
     highlight.visible = false;
     Object.keys(keys).forEach((key) => { keys[key] = false; });
+    updateQuestUI();
   }
 
   function respawn(showMessage = true) {
@@ -360,9 +555,10 @@ async function init() {
     clearTimeout(saveTimer);
     try {
       localStorage.setItem(WORLD_KEY, JSON.stringify({
-        version: 1,
+        version: 2,
         edits: world.getEdits(),
         player: { position: player.position.toArray(), yaw: player.yaw, pitch: player.pitch, flying: player.flying },
+        mission: mission.state,
         selected: selectedIndex,
         savedAt: Date.now(),
       }));
@@ -374,6 +570,7 @@ async function init() {
   }
 
   function spawnEffect(position, type, count = 9) {
+    if (!settings.particles) return;
     const info = BLOCK_INFO[type] || BLOCK_INFO.stone;
     for (let i = 0; i < count; i++) {
       const material = new THREE.MeshBasicMaterial({ color: info.emissive || info.color, transparent: true, opacity: 0.9 });
@@ -425,6 +622,7 @@ async function init() {
       renderer.shadowMap.needsUpdate = true;
       spawnEffect(point, type, 11);
       audio.break();
+      mission.progress('mine', 1);
       saveWorldSoon();
       currentTarget = null;
       highlight.visible = false;
@@ -446,7 +644,7 @@ async function init() {
     const x = block.x + normal.x;
     const y = block.y + normal.y;
     const z = block.z + normal.z;
-    if (world.getBlock(x, y, z) || playerIntersectsBlock(x, y, z) || Math.abs(x) >= WORLD_HALF || Math.abs(z) >= WORLD_HALF || y < 0 || y > 40) {
+    if (world.getBlock(x, y, z) || playerIntersectsBlock(x, y, z) || !world.isInside(x, z) || y < 0 || y > 40) {
       audio.error();
       return;
     }
@@ -455,6 +653,7 @@ async function init() {
       renderer.shadowMap.needsUpdate = true;
       spawnEffect(new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5).add(point.clone().sub(new THREE.Vector3(block.x + 0.5, block.y + 0.5, block.z + 0.5)).multiplyScalar(0.15)), type, 7);
       audio.place();
+      mission.progress('build', 1);
       saveWorldSoon();
     }
   }
@@ -462,6 +661,20 @@ async function init() {
   function collides(position) {
     const radius = 0.29;
     const height = 1.78;
+    const coreY = world.getBaseHeight(CORE_POSITION.x, CORE_POSITION.z) + 1;
+    const coreDX = position.x - CORE_POSITION.x;
+    const coreDZ = position.z - CORE_POSITION.z;
+    const overlapsCore = (bottom, top) => position.y < top && position.y + height > bottom;
+    const baseRadius = 3.5 + radius;
+    if (coreDX * coreDX + coreDZ * coreDZ < baseRadius * baseRadius && overlapsCore(coreY, coreY + 0.56)) return true;
+    const crystalRadius = 1.2 + radius;
+    if (coreDX * coreDX + coreDZ * coreDZ < crystalRadius * crystalRadius && overlapsCore(coreY + 0.94, coreY + 5.57)) return true;
+    for (let i = 0; i < 4; i++) {
+      const angle = i * Math.PI / 2;
+      const pylonX = CORE_POSITION.x + Math.cos(angle) * 2.65;
+      const pylonZ = CORE_POSITION.z + Math.sin(angle) * 2.65;
+      if (Math.abs(position.x - pylonX) < 0.275 + radius && Math.abs(position.z - pylonZ) < 0.275 + radius && overlapsCore(coreY + 0.25, coreY + 2.45)) return true;
+    }
     const minX = Math.floor(position.x - radius);
     const maxX = Math.floor(position.x + radius - 0.00001);
     const minY = Math.floor(position.y + 0.00001);
@@ -517,7 +730,19 @@ async function init() {
       player.velocity.x = 0;
     }
     const oldZ = player.position.z;
-    player.position.z = clamp(player.position.z + player.velocity.z * delta, -WORLD_HALF + 0.35, WORLD_HALF - 0.35);
+    player.position.z = clamp(player.position.z + player.velocity.z * delta, WORLD_MIN_Z + 0.35, WORLD_MAX_Z - 0.35);
+    const barrierBoundary = CRYO_BARRIER_Z + 0.45;
+    const crossedBarrier = (oldZ >= barrierBoundary && player.position.z < barrierBoundary) || (oldZ < barrierBoundary && player.position.z >= barrierBoundary);
+    if (!mission.state.portalActivated && crossedBarrier) {
+      player.position.z = oldZ;
+      player.velocity.z = 0;
+      const now = performance.now();
+      if (now - barrierHintAt > 2500) {
+        barrierHintAt = now;
+        audio.error();
+        showToast('Энергобарьер активен. Сначала выполни задачу и активируй портал.', 3200);
+      }
+    }
     if (collides(player.position)) {
       player.position.z = oldZ;
       player.velocity.z = 0;
@@ -543,6 +768,9 @@ async function init() {
     const horizontalSpeed = Math.hypot(player.velocity.x, player.velocity.z);
     if (player.grounded && horizontalSpeed > 0.5) player.bobTime += delta * horizontalSpeed;
     updateCamera(delta, horizontalSpeed);
+    updateMissionMovement();
+    updateWaypoint();
+    updateInteractionPrompt();
   }
 
   function updateCamera(delta, horizontalSpeed = 0) {
@@ -601,8 +829,7 @@ async function init() {
     $('#coordinates').textContent = `X ${Math.floor(p.x)} · Y ${Math.floor(p.y)} · Z ${Math.floor(p.z)}`;
     $('#fps').textContent = currentFps;
     updateModeUI();
-    const portalDistance = Math.hypot(p.x, p.z + 12);
-    $('.objective span').textContent = portalDistance < 7 ? 'Портал стабильен. Можно строить базу.' : 'Найди портал. Построй свою базу.';
+    updateQuestUI();
     if (mapTimer > 0.22) {
       drawMinimap();
       mapTimer = 0;
@@ -632,7 +859,7 @@ async function init() {
         const h = world.getColumnHeight(x, z);
         if (h < 0) continue;
         const type = world.getBlock(x, h, z);
-        const colors = { grass: '#1c5a50', metal: '#52677a', dirt: '#26354a', stone: '#354057', crystal: '#73509a', neon: '#2aa99f' };
+        const colors = { grass: '#1c5a50', metal: '#52677a', dirt: '#26354a', stone: '#354057', crystal: '#73509a', neon: '#2aa99f', ice: '#5f9fbd', snow: '#a7c7d4', holo: '#39cfff' };
         ctx.fillStyle = colors[type] || '#263a48';
         const brightness = clamp(0.72 + h * 0.035, 0.72, 1);
         ctx.globalAlpha = brightness;
@@ -648,17 +875,21 @@ async function init() {
       ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, w); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke();
     }
-    const portalX = center + (0.5 - px) * scale;
-    const portalY = center + (-11.5 - pz) * scale;
-    if (Math.hypot(portalX - center, portalY - center) < center - 15) {
-      ctx.save();
-      ctx.translate(portalX, portalY);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = '#b78aff';
-      ctx.shadowColor = '#a855f7';
-      ctx.shadowBlur = 12;
-      ctx.fillRect(-6, -6, 12, 12);
-      ctx.restore();
+    const target = mission.target;
+    if (target) {
+      const targetX = center + (target.x - px) * scale;
+      const targetY = center + (target.z - pz) * scale;
+      if (Math.hypot(targetX - center, targetY - center) < center - 15) {
+        const coreTarget = target.label.includes('ЯДРО');
+        ctx.save();
+        ctx.translate(targetX, targetY);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = coreTarget ? '#78dfff' : '#b78aff';
+        ctx.shadowColor = coreTarget ? '#39cfff' : '#a855f7';
+        ctx.shadowBlur = 12;
+        ctx.fillRect(-6, -6, 12, 12);
+        ctx.restore();
+      }
     }
     ctx.translate(center, center);
     ctx.rotate(-player.yaw);
@@ -675,20 +906,79 @@ async function init() {
     ctx.restore();
   }
 
+  function updatePresetUI() {
+    const preset = GRAPHICS_PRESETS[settings.preset];
+    $$('[data-preset]').forEach((button) => button.classList.toggle('active', button.dataset.preset === settings.preset));
+    $('#preset-name').textContent = preset?.label || 'СВОИ';
+    $('#preset-description').textContent = preset?.description || 'Индивидуальная конфигурация графики.';
+    $('#graphics-mode-badge').textContent = softwareRenderer ? 'GPU // COMPAT' : 'GPU // HARDWARE';
+    $('#graphics-note-text').textContent = softwareRenderer
+      ? 'Обнаружен программный WebGL. Для плавной игры рекомендован пресет «ЭКО».'
+      : 'Изменения применяются сразу. Если FPS упал, выбери пресет «ЭКО» или «БАЛАНС».';
+  }
+
+  function applyGraphicsSettings() {
+    const ratio = basePixelRatio * clamp(Number(settings.renderScale) || 90, 50, 150) / 100;
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    composer.setPixelRatio(ratio);
+    composer.setSize(window.innerWidth, window.innerHeight);
+    const shadows = Boolean(settings.shadows);
+    const shadowType = Number(settings.shadowQuality) >= 1024 ? THREE.PCFSoftShadowMap : THREE.BasicShadowMap;
+    if (lastShadowSetting !== shadows || renderer.shadowMap.type !== shadowType) {
+      scene.traverse((object) => {
+        if (!object.material) return;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.forEach((material) => { material.needsUpdate = true; });
+      });
+    }
+    lastShadowSetting = shadows;
+    renderer.shadowMap.enabled = shadows;
+    renderer.shadowMap.type = shadowType;
+    renderer.shadowMap.needsUpdate = true;
+    bloom.enabled = Boolean(settings.bloom);
+    world.animationsEnabled = Boolean(settings.animations);
+    if (world.particles) world.particles.visible = Boolean(settings.particles);
+    if (world.snow) world.snow.visible = Boolean(settings.particles);
+    world.setShadowQuality(settings.shadowQuality);
+    if (scene.fog) scene.fog.density = DISTANCE_DENSITIES[settings.distance] ?? DISTANCE_DENSITIES[1];
+    camera.fov = Number(settings.fov) || 75;
+    camera.far = DISTANCE_FAR[settings.distance] ?? DISTANCE_FAR[1];
+    camera.updateProjectionMatrix();
+  }
+
+  function showSettingsTab(tab) {
+    $$('.settings-tab').forEach((button) => button.classList.toggle('active', button.dataset.settingsTab === tab));
+    ['graphics', 'controls', 'sound'].forEach((name) => $(`#settings-panel-${name}`).classList.toggle('hidden', name !== tab));
+  }
+
+  function markCustomGraphics() {
+    settings.preset = 'custom';
+    updatePresetUI();
+  }
+
   function applySettingsToUI() {
     $('#sensitivity').value = settings.sensitivity;
     $('#sensitivity-output').textContent = `${settings.sensitivity}%`;
     $('#fov').value = settings.fov;
     $('#fov-output').textContent = `${settings.fov}°`;
+    $('#render-scale').value = settings.renderScale;
+    $('#scale-output').textContent = `${settings.renderScale}%`;
     $('#render-distance').value = settings.distance;
-    $('#distance-output').textContent = ['Ближняя', 'Средняя', 'Дальняя'][settings.distance] || 'Средняя';
-    $('#setting-sound').checked = settings.sound;
-    $('#setting-bobbing').checked = settings.bobbing;
-    camera.fov = settings.fov;
-    camera.updateProjectionMatrix();
-    const densities = [0.019, 0.0115, 0.0075];
-    if (scene.fog) scene.fog.density = densities[settings.distance] || 0.0115;
+    $('#distance-output').textContent = DISTANCE_LABELS[settings.distance] || 'Средняя';
+    $('#shadow-quality').value = String(settings.shadowQuality);
+    $('#setting-shadows').checked = Boolean(settings.shadows);
+    $('#setting-bloom').checked = Boolean(settings.bloom);
+    $('#setting-particles').checked = Boolean(settings.particles);
+    $('#setting-animations').checked = Boolean(settings.animations);
+    $('#setting-sound').checked = Boolean(settings.sound);
+    $('#setting-bobbing').checked = Boolean(settings.bobbing);
+    $('#setting-invert').checked = Boolean(settings.invertY);
+    $('#volume').value = settings.volume;
+    $('#volume-output').textContent = `${settings.volume}%`;
     updateSoundUI();
+    updatePresetUI();
+    applyGraphicsSettings();
   }
 
   $('#start-button').addEventListener('click', startGame);
@@ -702,7 +992,17 @@ async function init() {
       else await document.documentElement.requestFullscreen();
     } catch { showToast('Полноэкранный режим недоступен в этом браузере'); }
   });
-  ['#settings-button', '#menu-settings-button', '#pause-settings-button'].forEach((selector) => $(selector).addEventListener('click', () => showModal('settings-modal')));
+  ['#settings-button', '#menu-settings-button', '#pause-settings-button'].forEach((selector) => $(selector).addEventListener('click', () => showModal('settings-modal', 'graphics')));
+  $$('.settings-tab').forEach((button) => button.addEventListener('click', () => showSettingsTab(button.dataset.settingsTab)));
+  $$('[data-preset]').forEach((button) => button.addEventListener('click', () => {
+    const preset = GRAPHICS_PRESETS[button.dataset.preset];
+    if (!preset) return;
+    Object.assign(settings, preset.values, { preset: button.dataset.preset });
+    applySettingsToUI();
+    saveSettings();
+    audio.select();
+    showToast(`Графика: ${preset.label} · ${preset.description}`, 3000);
+  }));
   ['#help-button', '#pause-help-button'].forEach((selector) => $(selector).addEventListener('click', () => showModal('help-modal')));
   $$('[data-close]').forEach((button) => button.addEventListener('click', () => closeModal(button.dataset.close)));
   ['settings-modal', 'help-modal'].forEach((id) => $(`#${id}`).addEventListener('click', (event) => { if (event.target.id === id) closeModal(id); }));
@@ -719,20 +1019,53 @@ async function init() {
     camera.updateProjectionMatrix();
     saveSettings();
   });
-  $('#render-distance').addEventListener('input', (event) => {
-    settings.distance = Number(event.target.value);
-    $('#distance-output').textContent = ['Ближняя', 'Средняя', 'Дальняя'][settings.distance];
-    applySettingsToUI();
+  $('#render-scale').addEventListener('input', (event) => {
+    settings.renderScale = Number(event.target.value);
+    $('#scale-output').textContent = `${settings.renderScale}%`;
+    markCustomGraphics();
+    applyGraphicsSettings();
     saveSettings();
   });
+  $('#render-distance').addEventListener('input', (event) => {
+    settings.distance = Number(event.target.value);
+    $('#distance-output').textContent = DISTANCE_LABELS[settings.distance];
+    markCustomGraphics();
+    applyGraphicsSettings();
+    saveSettings();
+  });
+  $('#shadow-quality').addEventListener('change', (event) => {
+    settings.shadowQuality = Number(event.target.value);
+    markCustomGraphics();
+    applyGraphicsSettings();
+    saveSettings();
+  });
+  [
+    ['#setting-shadows', 'shadows'], ['#setting-bloom', 'bloom'],
+    ['#setting-particles', 'particles'], ['#setting-animations', 'animations'],
+  ].forEach(([selector, key]) => $(selector).addEventListener('change', (event) => {
+    settings[key] = event.target.checked;
+    markCustomGraphics();
+    applyGraphicsSettings();
+    saveSettings();
+  }));
   $('#setting-sound').addEventListener('change', (event) => {
     settings.sound = event.target.checked;
     audio.setEnabled(settings.sound);
     saveSettings();
     updateSoundUI();
   });
+  $('#volume').addEventListener('input', (event) => {
+    settings.volume = Number(event.target.value);
+    $('#volume-output').textContent = `${settings.volume}%`;
+    audio.setVolume();
+    saveSettings();
+  });
   $('#setting-bobbing').addEventListener('change', (event) => {
     settings.bobbing = event.target.checked;
+    saveSettings();
+  });
+  $('#setting-invert').addEventListener('change', (event) => {
+    settings.invertY = event.target.checked;
     saveSettings();
   });
 
@@ -752,9 +1085,19 @@ async function init() {
     restartArmed = false;
     button.innerHTML = '<svg><use href="#i-restart"/></svg>СОЗДАТЬ МИР ЗАНОВО<svg class="end-icon"><use href="#i-arrow"/></svg>';
     world.reset();
+    world.setPortalActivated(false);
+    world.setCoreActivated(false);
+    world.setBiome('neon');
+    currentBiome = 'neon';
+    document.body.classList.remove('aurora-unlocked');
+    $('#biome-hud').textContent = 'СЕКТОР 01 // NEON HAVEN';
+    $('#mission-banner').classList.add('hidden');
+    $('#waypoint').classList.add('hidden');
+    mission.reset();
     renderer.shadowMap.needsUpdate = true;
     try { localStorage.removeItem(WORLD_KEY); } catch { /* no-op */ }
     savedWorld = null;
+    updateQuestUI();
     respawn(false);
     audio.confirm();
     showToast('Новый мир NEXUS успешно создан');
@@ -779,8 +1122,9 @@ async function init() {
     const movementX = clamp(event.movementX, -140, 140);
     const movementY = clamp(event.movementY, -140, 140);
     player.yaw -= movementX * sensitivity;
-    player.pitch -= movementY * sensitivity;
+    player.pitch -= movementY * sensitivity * (settings.invertY ? -1 : 1);
     player.pitch = clamp(player.pitch, -1.48, 1.48);
+    mission.progress('look', Math.hypot(movementX, movementY));
   });
   canvas.addEventListener('mousedown', (event) => {
     if (state !== 'playing') return;
@@ -799,11 +1143,15 @@ async function init() {
   }, { passive: false });
 
   window.addEventListener('keydown', (event) => {
-    if (['INPUT', 'TEXTAREA'].includes(event.target.tagName)) return;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code) && state === 'playing') event.preventDefault();
-    keys[event.code] = true;
+    if (state === 'playing') keys[event.code] = true;
     if (event.repeat) return;
     if (event.code === 'KeyM') { toggleSound(); return; }
+    if (event.code === 'KeyG' && (state === 'playing' || state === 'paused')) {
+      showModal('settings-modal', 'graphics');
+      return;
+    }
     if (event.code === 'Escape') {
       if (openModal) closeModal();
       else if (state === 'paused') resumeGame();
@@ -811,7 +1159,8 @@ async function init() {
       return;
     }
     if (state !== 'playing') return;
-    if (/^Digit[1-6]$/.test(event.code)) selectBlock(Number(event.code.slice(-1)) - 1);
+    if (/^Digit[1-8]$/.test(event.code)) selectBlock(Number(event.code.slice(-1)) - 1);
+    if (event.code === 'KeyE') interactWithMission();
     if (event.code === 'KeyF') {
       player.flying = !player.flying;
       player.velocity.y = 0;
@@ -839,6 +1188,10 @@ async function init() {
 
   buildHotbar();
   applySettingsToUI();
+  showSettingsTab('graphics');
+  updateQuestUI();
+  world.setBiome(currentBiome);
+  $('#biome-hud').textContent = currentBiome === 'cryo' ? 'СЕКТОР 02 // CRYO WASTES' : 'СЕКТОР 01 // NEON HAVEN';
   updateMenuCamera(0);
   updateModeUI();
   drawMinimap();
@@ -861,11 +1214,11 @@ async function init() {
       updateTarget();
       updateHUD(delta, realDelta);
     }
-    if (softwareRenderer) renderer.render(scene, camera);
-    else composer.render();
+    if (settings.bloom) composer.render();
+    else renderer.render(scene, camera);
   }
   if (import.meta.env.DEV) {
-    window.__NEXUS__ = { player, camera, world, renderer, get state() { return state; } };
+    window.__NEXUS__ = { player, camera, world, renderer, scene, composer, bloom, mission, settings, keys, collides, applyGraphicsSettings, interactWithMission, get state() { return state; } };
   }
   requestAnimationFrame(animate);
 }

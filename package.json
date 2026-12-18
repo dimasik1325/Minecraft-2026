@@ -1,13 +1,14 @@
 {
   "name": "minecraft-2030-nexus",
-  "version": "1.0.0",
+  "version": "2030.13.0",
   "private": true,
   "type": "module",
-  "description": "An offline-ready futuristic voxel sandbox inspired by Minecraft.",
+  "description": "Minecraft 2030 NEXUS: Cryo Awakening — an offline-ready futuristic voxel mission and sandbox.",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "node tests/mission.test.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.1.0",
