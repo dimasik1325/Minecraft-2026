@@ -90,13 +90,16 @@ export class Generator {
       while (y > 5 && d[cidx(x, y - 1, z)] === 0) y--;
       if (d[cidx(x, y - 1, z)] === B.slate) d[cidx(x, y, z)] = r() < .42 ? B.crystal_cyan : r() < .5 ? B.crystal_amber : B.glowcap;
     }
+    // руины и кельи рядом с чанком
+    const gx = Math.floor(X0 / 88), gz = Math.floor(Z0 / 88), sites = [];
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const q = this.site(gx + a, gz + b); if (q && Math.abs(q.x - X0 - 8) < 22 && Math.abs(q.z - Z0 - 8) < 22) sites.push(q); }
     // растительность
     for (let z = -M; z < 16 + M; z++) for (let x = -M; x < 16 + M; x++) {
       const wx = X0 + x, wz = Z0 + z, i = x + M + (z + M) * W, h = hs[i], bi = bs[i];
       if (h <= SEA + 1) continue;
       const v = hash2(wx, wz, this.seed + 21), grove = this.b.n2(wx / 48, wz / 48);
       const dens = [.010 + Math.max(0, grove) * .05, .045, .012, .02, h < 92 ? .008 : 0][bi];
-      if (v < dens) {
+      if (v < dens && !sites.some(q => !q.under && Math.hypot(q.x - wx, q.z - wz) < 10)) {
         let ok = true; // не ставим деревья вплотную
         for (let dz = -2; dz <= 2 && ok; dz++) for (let dx = -2; dx <= 2; dx++) if ((dx || dz) && hash2(wx + dx, wz + dz, this.seed + 21) < v) { ok = false; break; }
         if (ok && !this.carved(wx, h, wz, h) && !this.carved(wx, h - 1, wz, h)) this.tree(set, x, h + 1, z, bi, hash2(wx, wz, this.seed + 22));
@@ -110,12 +113,7 @@ export class Generator {
         if (id) d[cidx(x, h + 1, z)] = id;
       }
     }
-    // руины и кельи
-    const gx = Math.floor(X0 / 88), gz = Math.floor(Z0 / 88);
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      const s = this.site(gx + a, gz + b);
-      if (s && Math.abs(s.x - X0 - 8) < 18 && Math.abs(s.z - Z0 - 8) < 18) this.ruin(set, s, s.x - X0, s.z - Z0);
-    }
+    for (const q of sites) this.ruin(set, q, q.x - X0, q.z - Z0);
     return d;
   }
   tree(set, x, y, z, bi, r) {

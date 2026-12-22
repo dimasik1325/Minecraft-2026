@@ -35,8 +35,8 @@ class View {
       const x = bounds(it.block), s = mt(TILE_CANVAS[b.tiles[1]]), k = .22, m = new THREE.Mesh(one(new THREE.BoxGeometry((x[3] - x[0]) * k, (x[4] - x[1]) * k, (x[5] - x[2]) * k)), [s, s, mt(TILE_CANVAS[b.tiles[0]]), s, s, s]);
       m.rotation.y = .75; g.add(m); g.position.set(-.03, .1, -.24); return g;
     }
-    const m = mt(iconCanvas(id)), pg = one(new THREE.PlaneGeometry(.44, .44)), tool = it.tool || id === 'sparkbow'; for (let i = 0; i < 7; i++) { const q = new THREE.Mesh(pg, m); q.position.z = i * .005; g.add(q); }
-    g.position.set(-.04, tool ? .24 : .14, -.24); g.rotation.set(-.15, tool ? -1.15 : -.55, tool ? .1 : 0); return g;
+    const m = mt(iconCanvas(id)), pg = one(new THREE.PlaneGeometry(.36, .36)), tool = it.tool || id === 'sparkbow'; for (let i = 0; i < 7; i++) { const q = new THREE.Mesh(pg, m); q.position.z = i * .005; g.add(q); }
+    g.position.set(-.04, tool ? .2 : .12, -.24); g.rotation.set(-.15, tool ? -1.15 : -.55, tool ? .1 : 0); return g;
   }
   update(dt, p, swing, sky, blk) {
     this.eq = Math.max(0, this.eq - dt * 5); this.sw = swing && this.sw <= 0 ? 1 : Math.max(0, this.sw - dt * 4.2); const a = Math.sin(this.sw * Math.PI), b = p.ground ? 1 : 0;
