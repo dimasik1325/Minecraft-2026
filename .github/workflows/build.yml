@@ -29,8 +29,9 @@ jobs:
         run: |
           mkdir -p ~/.local/share/godot/export_templates/4.8.stable
           curl -L -o templates.tpz https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz
-          unzip -q templates.tpz -d ~/.local/share/godot/export_templates/4.8.stable
-          ls ~/.local/share/godot/export_templates/4.8.stable | head -20
+          unzip -q -o templates.tpz -d /tmp/tpz
+          find /tmp/tpz -type f -exec cp {} ~/.local/share/godot/export_templates/4.8.stable/ \;
+          ls -la ~/.local/share/godot/export_templates/4.8.stable/
 
       - name: Import project
         run: |
