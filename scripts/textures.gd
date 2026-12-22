@@ -44,7 +44,7 @@ static func _rng_for(tile: int) -> RandomNumberGenerator:
 	return rng
 
 
-static func _set(img: Image, tile: int, x: int, y: int, col: Color) -> void:
+static func _px(img: Image, tile: int, x: int, y: int, col: Color) -> void:
 	img.set_pixel((tile % COLS) * TILE_SIZE + x, (tile / COLS) * TILE_SIZE + y, col)
 
 
@@ -57,21 +57,21 @@ static func _noise_fill(img: Image, tile: int, base: Color, amount: float,
 		rng: RandomNumberGenerator) -> void:
 	for y in TILE_SIZE:
 		for x in TILE_SIZE:
-			_set(img, tile, x, y, _shade(base, 1.0 + rng.randf_range(-amount, amount)))
+			_px(img, tile, x, y, _shade(base, 1.0 + rng.randf_range(-amount, amount)))
 
 
 static func _paint_grass_top(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
 	_noise_fill(img, tile, _c8(111, 176, 60), 0.12, rng)
 	for _i in 28:
-		_set(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(94, 152, 48))
+		_px(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(94, 152, 48))
 
 
 static func _paint_dirt(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
 	_noise_fill(img, tile, _c8(134, 96, 67), 0.14, rng)
 	for _i in 22:
-		_set(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(102, 72, 50))
+		_px(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(102, 72, 50))
 	for _i in 10:
-		_set(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(160, 120, 88))
+		_px(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(160, 120, 88))
 
 
 static func _paint_stone(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
@@ -80,13 +80,13 @@ static func _paint_stone(img: Image, tile: int, rng: RandomNumberGenerator) -> v
 		var y := rng.randi_range(0, 15)
 		var x0 := rng.randi_range(0, 12)
 		for x in range(x0, mini(x0 + rng.randi_range(2, 4), 16)):
-			_set(img, tile, x, y, _c8(112, 112, 112))
+			_px(img, tile, x, y, _c8(112, 112, 112))
 
 
 static func _paint_sand(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
 	_noise_fill(img, tile, _c8(219, 207, 163), 0.08, rng)
 	for _i in 14:
-		_set(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(200, 186, 140))
+		_px(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(200, 186, 140))
 
 
 static func _paint_grass_side(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
@@ -97,7 +97,7 @@ static func _paint_grass_side(img: Image, tile: int, rng: RandomNumberGenerator)
 			var green := _shade(_c8(111, 176, 60), 1.0 + rng.randf_range(-0.1, 0.1))
 			if y == depth - 1 and rng.randf() < 0.4:
 				green = _shade(green, 0.88)
-			_set(img, tile, x, y, green)
+			_px(img, tile, x, y, green)
 
 
 static func _paint_log_side(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
@@ -105,30 +105,30 @@ static func _paint_log_side(img: Image, tile: int, rng: RandomNumberGenerator) -
 	for y in TILE_SIZE:
 		for x in TILE_SIZE:
 			if x % 4 == 0:
-				_set(img, tile, x, y, _shade(_c8(77, 60, 36), 1.0 + rng.randf_range(-0.08, 0.08)))
+				_px(img, tile, x, y, _shade(_c8(77, 60, 36), 1.0 + rng.randf_range(-0.08, 0.08)))
 			elif rng.randf() < 0.04:
-				_set(img, tile, x, y, _c8(88, 68, 42))
+				_px(img, tile, x, y, _c8(88, 68, 42))
 
 
 static func _paint_log_top(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
 	for y in TILE_SIZE:
 		for x in TILE_SIZE:
 			if x == 0 or x == 15 or y == 0 or y == 15:
-				_set(img, tile, x, y, _shade(_c8(104, 82, 50), 1.0 + rng.randf_range(-0.08, 0.08)))
+				_px(img, tile, x, y, _shade(_c8(104, 82, 50), 1.0 + rng.randf_range(-0.08, 0.08)))
 			else:
 				var d := maxi(maxi(abs(x - 7), abs(y - 7)), 0)
 				if d % 2 == 0:
-					_set(img, tile, x, y, _shade(_c8(177, 144, 90), 1.0 + rng.randf_range(-0.06, 0.06)))
+					_px(img, tile, x, y, _shade(_c8(177, 144, 90), 1.0 + rng.randf_range(-0.06, 0.06)))
 				else:
-					_set(img, tile, x, y, _shade(_c8(140, 110, 68), 1.0 + rng.randf_range(-0.06, 0.06)))
+					_px(img, tile, x, y, _shade(_c8(140, 110, 68), 1.0 + rng.randf_range(-0.06, 0.06)))
 
 
 static func _paint_leaves(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
 	_noise_fill(img, tile, _c8(43, 111, 30), 0.18, rng)
 	for _i in 45:
-		_set(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(30, 82, 22))
+		_px(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(30, 82, 22))
 	for _i in 14:
-		_set(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(70, 150, 45))
+		_px(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(70, 150, 45))
 
 
 static func _paint_planks(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
@@ -136,11 +136,11 @@ static func _paint_planks(img: Image, tile: int, rng: RandomNumberGenerator) -> 
 	for y in TILE_SIZE:
 		for x in TILE_SIZE:
 			if y % 4 == 3:
-				_set(img, tile, x, y, _c8(120, 96, 55))
+				_px(img, tile, x, y, _c8(120, 96, 55))
 			elif x == ((y / 4) * 5 + 3) % 16:
-				_set(img, tile, x, y, _c8(140, 112, 66))
+				_px(img, tile, x, y, _c8(140, 112, 66))
 			elif x == 1 and (y % 4 == 1):
-				_set(img, tile, x, y, _c8(95, 76, 45))
+				_px(img, tile, x, y, _c8(95, 76, 45))
 
 
 static func _paint_glass(img: Image, tile: int, _rng: RandomNumberGenerator) -> void:
@@ -153,7 +153,7 @@ static func _paint_glass(img: Image, tile: int, _rng: RandomNumberGenerator) -> 
 				col = _c8(255, 255, 255, 130)
 			elif abs(x - y - 4) <= 0 and x >= 6 and x <= 12:
 				col = _c8(255, 255, 255, 90)
-			_set(img, tile, x, y, col)
+			_px(img, tile, x, y, col)
 
 
 static func _paint_water(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
@@ -163,22 +163,22 @@ static func _paint_water(img: Image, tile: int, rng: RandomNumberGenerator) -> v
 			var base := _c8(52, 95, 220, a)
 			if y % 4 == 1:
 				base = _c8(90, 140, 240, 190)
-			_set(img, tile, x, y, _shade(base, 1.0 + rng.randf_range(-0.09, 0.09)))
+			_px(img, tile, x, y, _shade(base, 1.0 + rng.randf_range(-0.09, 0.09)))
 
 
 static func _paint_brick(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
 	for y in TILE_SIZE:
 		for x in TILE_SIZE:
 			if y % 4 == 3 or (x + (y / 4) * 2) % 8 == 7:
-				_set(img, tile, x, y, _shade(_c8(188, 175, 169), 1.0 + rng.randf_range(-0.05, 0.05)))
+				_px(img, tile, x, y, _shade(_c8(188, 175, 169), 1.0 + rng.randf_range(-0.05, 0.05)))
 			else:
-				_set(img, tile, x, y, _shade(_c8(150, 75, 55), 1.0 + rng.randf_range(-0.1, 0.1)))
+				_px(img, tile, x, y, _shade(_c8(150, 75, 55), 1.0 + rng.randf_range(-0.1, 0.1)))
 
 
 static func _paint_snow_top(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
 	_noise_fill(img, tile, _c8(240, 248, 252), 0.03, rng)
 	for _i in 12:
-		_set(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(224, 234, 242))
+		_px(img, tile, rng.randi_range(0, 15), rng.randi_range(0, 15), _c8(224, 234, 242))
 
 
 static func _paint_snow_side(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
@@ -186,7 +186,7 @@ static func _paint_snow_side(img: Image, tile: int, rng: RandomNumberGenerator) 
 	for x in TILE_SIZE:
 		var depth := 4 + rng.randi_range(0, 1)
 		for y in depth:
-			_set(img, tile, x, y, _shade(_c8(240, 248, 252), 1.0 + rng.randf_range(-0.03, 0.03)))
+			_px(img, tile, x, y, _shade(_c8(240, 248, 252), 1.0 + rng.randf_range(-0.03, 0.03)))
 
 
 static func _paint_bedrock(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
@@ -196,7 +196,7 @@ static func _paint_bedrock(img: Image, tile: int, rng: RandomNumberGenerator) ->
 			var base: Color = palette[rng.randi_range(0, 2)]
 			for y in range(cy * 4, cy * 4 + 4):
 				for x in range(cx * 4, cx * 4 + 4):
-					_set(img, tile, x, y, _shade(base, 1.0 + rng.randf_range(-0.12, 0.12)))
+					_px(img, tile, x, y, _shade(base, 1.0 + rng.randf_range(-0.12, 0.12)))
 
 
 static func _paint_ore(img: Image, tile: int, speck: Color,
@@ -207,44 +207,44 @@ static func _paint_ore(img: Image, tile: int, speck: Color,
 		var by := rng.randi_range(1, 13)
 		for dy in 2:
 			for dx in 2:
-				_set(img, tile, bx + dx, by + dy, _shade(speck, 1.0 + rng.randf_range(-0.1, 0.1)))
+				_px(img, tile, bx + dx, by + dy, _shade(speck, 1.0 + rng.randf_range(-0.1, 0.1)))
 
 
 static func _paint_tnt_side(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
 	_noise_fill(img, tile, _c8(200, 60, 30), 0.1, rng)
 	for y in range(6, 10):
 		for x in TILE_SIZE:
-			_set(img, tile, x, y, _shade(_c8(35, 35, 35), 1.0 + rng.randf_range(-0.08, 0.08)))
+			_px(img, tile, x, y, _shade(_c8(35, 35, 35), 1.0 + rng.randf_range(-0.08, 0.08)))
 	for pos in [[4, 7], [7, 7], [11, 7]]:
 		for dy in 2:
 			for dx in 2:
-				_set(img, tile, pos[0] + dx, pos[1] + dy, _c8(240, 220, 60))
+				_px(img, tile, pos[0] + dx, pos[1] + dy, _c8(240, 220, 60))
 
 
 static func _paint_tnt_top(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
 	_noise_fill(img, tile, _c8(200, 60, 30), 0.1, rng)
 	for y in range(5, 11):
 		for x in range(5, 11):
-			_set(img, tile, x, y, _c8(35, 35, 35))
+			_px(img, tile, x, y, _c8(35, 35, 35))
 	for y in range(7, 9):
 		for x in range(7, 9):
-			_set(img, tile, x, y, _c8(240, 220, 60))
+			_px(img, tile, x, y, _c8(240, 220, 60))
 
 
 static func _paint_sandstone(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
 	_noise_fill(img, tile, _c8(219, 207, 163), 0.07, rng)
 	for y in [4, 11]:
 		for x in TILE_SIZE:
-			_set(img, tile, x, y, _shade(_c8(190, 175, 130), 1.0 + rng.randf_range(-0.05, 0.05)))
+			_px(img, tile, x, y, _shade(_c8(190, 175, 130), 1.0 + rng.randf_range(-0.05, 0.05)))
 
 
 static func _paint_stone_brick(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
 	for y in TILE_SIZE:
 		for x in TILE_SIZE:
 			if y % 4 == 3 or (x + (y / 4) * 2) % 8 == 7:
-				_set(img, tile, x, y, _shade(_c8(115, 115, 115), 1.0 + rng.randf_range(-0.05, 0.05)))
+				_px(img, tile, x, y, _shade(_c8(115, 115, 115), 1.0 + rng.randf_range(-0.05, 0.05)))
 			else:
-				_set(img, tile, x, y, _shade(_c8(148, 148, 148), 1.0 + rng.randf_range(-0.08, 0.08)))
+				_px(img, tile, x, y, _shade(_c8(148, 148, 148), 1.0 + rng.randf_range(-0.08, 0.08)))
 
 
 static func _paint_cobble(img: Image, tile: int, rng: RandomNumberGenerator) -> void:
@@ -254,9 +254,9 @@ static func _paint_cobble(img: Image, tile: int, rng: RandomNumberGenerator) -> 
 			for y in range(cy * 4, cy * 4 + 4):
 				for x in range(cx * 4, cx * 4 + 4):
 					if x == cx * 4 or y == cy * 4 or x == cx * 4 + 3 or y == cy * 4 + 3:
-						_set(img, tile, x, y, _c8(85, 85, 85))
+						_px(img, tile, x, y, _c8(85, 85, 85))
 					else:
-						_set(img, tile, x, y, _shade(base, 1.0 + rng.randf_range(-0.06, 0.06)))
+						_px(img, tile, x, y, _shade(base, 1.0 + rng.randf_range(-0.06, 0.06)))
 
 
 static func generate() -> Dictionary:
