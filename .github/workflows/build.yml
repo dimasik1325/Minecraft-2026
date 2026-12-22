@@ -69,7 +69,10 @@ jobs:
           gh release create "$tag" build/Minecraft2026.exe \
             --title "Minecraft 2026 (сборка ${{ github.run_number }})" \
             --notes "Готовый Windows .exe. Скачайте Minecraft2026.exe и запустите двойным кликом. Собран из коммита ${{ github.sha }}." \
-            --target ${{ github.sha }}
+            --target ${{ github.sha }} > release.log 2>&1
+          status=$?
+          cat release.log
+          exit $status
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
