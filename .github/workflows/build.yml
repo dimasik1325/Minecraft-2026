@@ -1,0 +1,56 @@
+name: Build Windows .exe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main", "arena/**"]
+    paths-ignore:
+      - "README.md"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Godot 4.8 (Linux editor)
+        run: |
+          curl -L -o godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          unzip -q godot.zip
+          chmod +x Godot_v4.8-stable_linux.x86_64
+          echo "GODOT=$PWD/Godot_v4.8-stable_linux.x86_64" >> "$GITHUB_ENV"
+
+      - name: Install export templates
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates/4.8.stable
+          curl -L -o templates.tpz https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz
+          unzip -q templates.tpz -d ~/.local/share/godot/export_templates/4.8.stable
+          ls ~/.local/share/godot/export_templates/4.8.stable | head -20
+
+      - name: Import project
+        run: |
+          "$GODOT" --headless --path . --import
+          echo "import done"
+
+      - name: Smoke test (headless run)
+        run: |
+          timeout 120 "$GODOT" --headless --path . --quit-after 300 res://main.tscn > smoke.log 2>&1 || true
+          cat smoke.log
+          if grep -E "SCRIPT ERROR|Parse Error|Failed to load" smoke.log; then
+            echo "::error::Script errors detected in smoke test"
+            exit 1
+          fi
+
+      - name: Export Windows build
+        run: |
+          mkdir -p build
+          "$GODOT" --headless --path . --export-release "Windows Desktop" build/Minecraft2026.exe
+          ls -lh build/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Minecraft2026-Windows
+          path: build/Minecraft2026.exe
+          if-no-files-found: error
