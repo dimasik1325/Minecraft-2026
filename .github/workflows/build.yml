@@ -90,6 +90,6 @@ jobs:
         if: failure()
         run: |
           gh issue create --title "CI: build failure (${{ github.run_number }})" \
-            --body "$(printf '=== EXPORT LOG ===\n'; head -c 5000 export.log 2>/dev/null; printf '\n=== SMOKE LOG ===\n'; head -c 2000 smoke.log 2>/dev/null)" || true
+            --body "$(printf '=== RELEASE LOG ===\n'; head -c 2000 release.log 2>/dev/null; printf '\n=== EXPORT LOG (tail) ===\n'; tail -c 3000 export.log 2>/dev/null; printf '\n=== SMOKE LOG ===\n'; head -c 2000 smoke.log 2>/dev/null)" || true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
