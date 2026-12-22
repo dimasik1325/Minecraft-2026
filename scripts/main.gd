@@ -176,15 +176,15 @@ func _build_audio() -> void:
 		sound_players.append(ap)
 
 
-func _make_wav(samples: PackedByteArray, rate: int = 22050) -> AudioStreamWav:
-	var stream := AudioStreamWav.new()
-	stream.format = AudioStreamWav.FORMAT_8_BITS
+func _make_wav(samples: PackedByteArray, rate: int = 22050) -> AudioStreamWAV:
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_8_BITS
 	stream.mix_rate = rate
 	stream.data = samples
 	return stream
 
 
-func _make_noise_sound(duration: float, volume: float) -> AudioStreamWav:
+func _make_noise_sound(duration: float, volume: float) -> AudioStreamWAV:
 	var rate := 22050
 	var count := int(duration * rate)
 	var samples := PackedByteArray()
@@ -193,12 +193,12 @@ func _make_noise_sound(duration: float, volume: float) -> AudioStreamWav:
 	rng.seed = 7
 	for i in count:
 		var decay := pow(1.0 - float(i) / float(count), 1.5)
-		var v := int((rng.randf_range(-1.0, 1.0) * decay * volume + 0.5) * 255.0)
-		samples[i] = clampi(v, 0, 255)
+		# FORMAT_8_BITS — со знаком: -127..127, храним байтом через & 0xFF.
+		samples[i] = int(clampf(rng.randf_range(-1.0, 1.0) * decay * volume, -1.0, 1.0) * 127.0) & 0xFF
 	return _make_wav(samples, rate)
 
 
-func _make_tone_sound(freq: float, duration: float, volume: float) -> AudioStreamWav:
+func _make_tone_sound(freq: float, duration: float, volume: float) -> AudioStreamWAV:
 	var rate := 22050
 	var count := int(duration * rate)
 	var samples := PackedByteArray()
@@ -206,8 +206,7 @@ func _make_tone_sound(freq: float, duration: float, volume: float) -> AudioStrea
 	for i in count:
 		var t := float(i) / float(rate)
 		var decay := 1.0 - float(i) / float(count)
-		var v := int((sin(TAU * freq * t) * decay * volume + 0.5) * 255.0)
-		samples[i] = clampi(v, 0, 255)
+		samples[i] = int(clampf(sin(TAU * freq * t) * decay * volume, -1.0, 1.0) * 127.0) & 0xFF
 	return _make_wav(samples, rate)
 
 
