@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.cache/
+/shots/
+launcher/index.html
+launcher/icon.png

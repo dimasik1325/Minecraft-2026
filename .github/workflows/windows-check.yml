@@ -1,0 +1,35 @@
+name: Проверка exe на Windows
+on:
+  push:
+    paths: ['release/**', '.github/workflows/windows-check.yml']
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Запустить игру
+        shell: pwsh
+        run: |
+          $p = Start-Process release/Samosvet.exe -PassThru
+          Start-Sleep 25
+          $p.Refresh()
+          if ($p.HasExited) { throw "Игра закрылась, код $($p.ExitCode)" }
+          "Окно: '$($p.MainWindowTitle)' $($p.MainWindowHandle)"
+          $r = Invoke-WebRequest http://127.0.0.1:47826/ -UseBasicParsing
+          "HTTP $($r.StatusCode), байт: $($r.RawContentLength)"
+          $wv = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count
+          "Процессов WebView2: $wv"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+          [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$pwd/screen.png")
+          if ($p.MainWindowHandle -eq 0 -or $wv -eq 0) { throw 'Окно игры не открылось' }
+          $null = $p.CloseMainWindow(); Start-Sleep 5; $p.Refresh()
+          "Закрылась по крестику: $($p.HasExited)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screen, path: screen.png }
