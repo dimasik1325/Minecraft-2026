@@ -196,7 +196,7 @@ func _rebuild_queue() -> void:
 	# Выгрузка далёких чанков.
 	var to_remove := []
 	for key in chunks.keys():
-		var parts := key.split(",")
+		var parts: PackedStringArray = String(key).split(",")
 		var dist := maxi(absi(int(parts[0]) - pc.x), absi(int(parts[1]) - pc.y))
 		if dist > RENDER_DISTANCE + 2:
 			to_remove.append(key)
