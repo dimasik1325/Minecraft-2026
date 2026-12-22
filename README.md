@@ -6,8 +6,12 @@
 
 ## Скачать готовую игру
 
-📥 **Windows (.exe):** смотрите [Releases](https://github.com/dimasik1325/Minecraft-2026/releases)
-или вкладку **Actions** → последний успешный билд → артефакт `Minecraft2026-Windows`.
+📥 **Windows (.exe):** откройте последний успешный запуск в
+[Actions](https://github.com/dimasik1325/Minecraft-2026/actions) →
+раздел **Artifacts** → `Minecraft2026-Windows` (архив с `Minecraft2026.exe`,
+запускается двойным кликом). Текущая зелёная сборка:
+<https://github.com/dimasik1325/Minecraft-2026/actions/runs/51151011517>
+(артефакт хранится 90 дней; при каждом пуше собирается заново).
 
 ## Управление
 

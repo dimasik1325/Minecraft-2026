@@ -63,17 +63,6 @@ jobs:
           path: build/Minecraft2026.exe
           if-no-files-found: error
 
-      - name: Commit .exe into the repo (download link)
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f build/Minecraft2026.exe
-          git commit -m "Build: Minecraft2026.exe (run ${{ github.run_number }})" || true
-          git push origin HEAD:${{ github.ref_name }} > push.log 2>&1
-          status=$?
-          cat push.log
-          exit $status
-
       - name: Upload logs (always)
         if: always()
         uses: actions/upload-artifact@v4
@@ -88,6 +77,6 @@ jobs:
         if: failure()
         run: |
           gh issue create --title "CI: build failure (${{ github.run_number }})" \
-            --body "$(printf '=== PUSH LOG ===\n'; head -c 2000 push.log 2>/dev/null; printf '\n=== EXPORT LOG (tail) ===\n'; tail -c 3000 export.log 2>/dev/null; printf '\n=== SMOKE LOG ===\n'; head -c 2000 smoke.log 2>/dev/null)" || true
+            --body "$(printf '=== EXPORT LOG (tail) ===\n'; tail -c 3000 export.log 2>/dev/null; printf '\n=== SMOKE LOG ===\n'; head -c 2000 smoke.log 2>/dev/null)" || true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
