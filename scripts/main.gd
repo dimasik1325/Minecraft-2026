@@ -4,8 +4,8 @@ extends Node3D
 ## частицы, звук, сохранение.
 
 const SAVE_PATH := "user://minecraft2026_save.json"
-const HOTBAR_IDS := [BlockData.GRASS, BlockData.DIRT, BlockData.STONE, BlockData.PLANKS,
-		BlockData.LOG, BlockData.LEAVES, BlockData.SAND, BlockData.GLASS, BlockData.TNT]
+# ID блоков хотбара: трава, земля, камень, доски, дерево, листва, песок, стекло, ТНТ.
+const HOTBAR_IDS := [1, 2, 3, 8, 6, 7, 5, 9, 18]
 const DAY_LENGTH := 600.0
 const REACH := 6.0
 

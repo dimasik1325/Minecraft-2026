@@ -54,3 +54,19 @@ jobs:
           name: Minecraft2026-Windows
           path: build/Minecraft2026.exe
           if-no-files-found: error
+
+      - name: Upload smoke log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-log
+          path: smoke.log
+          if-no-files-found: ignore
+
+      - name: Report errors as issue (on failure)
+        if: failure()
+        run: |
+          gh issue create --title "CI: smoke test errors (${{ github.run_number }})" \
+            --body "$(head -c 6000 smoke.log 2>/dev/null || echo 'no smoke.log')" || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
