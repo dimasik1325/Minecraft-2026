@@ -1,0 +1,52 @@
+name: Сборка для Windows
+on:
+  push:
+    branches: [main, 'arena/**']
+    paths: ['src/**', 'electron/**', 'assets/**', 'scripts/**', 'package.json', 'package-lock.json', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:win
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Запуск готового exe и проверка, что мир загрузился
+        shell: pwsh
+        run: |
+          $d = "$env:RUNNER_TEMP\smoke"; New-Item -ItemType Directory -Force $d | Out-Null; $env:ISK_SMOKE = $d
+          $p = Start-Process -FilePath "release\Iskrozemye.exe" -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "exe не завершил проверку за 5 минут" }
+          Get-ChildItem $d -File | Format-Table Name, Length
+          if (Test-Path "$d\error.txt") { Get-Content "$d\error.txt"; throw "проверка не прошла" }
+          if (-not (Test-Path "$d\result.json")) { throw "нет результата проверки" }
+          Get-Content "$d\result.json"; Get-Content "$d\console.txt"
+      - name: Архив с версией для браузера
+        shell: pwsh
+        run: Copy-Item dist\index.html release\Iskrozemye-browser.html
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iskrozemye
+          path: |
+            release/*.exe
+            release/*.html
+            ${{ runner.temp }}/smoke/*.png
+      - name: Публикация релиза
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          V="v$(node -p "require('./package.json').version")"
+          cp "$RUNNER_TEMP/smoke/game.png" release/screenshot.png
+          if gh release view "$V" >/dev/null 2>&1; then gh release upload "$V" release/Iskrozemye.exe release/Iskrozemye-browser.html release/screenshot.png --clobber
+          else gh release create "$V" release/Iskrozemye.exe release/Iskrozemye-browser.html release/screenshot.png --target "$GITHUB_SHA" --title "Искроземье $V" --notes-file RELEASE.md; fi
